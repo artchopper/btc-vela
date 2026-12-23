@@ -280,6 +280,13 @@ class ReadOnlyMt5Client:
                 symbol=self.symbol, probe_book=probe_book, allow_retry=True
             )
 
+    def get_quote_for(self, symbol: str, *, probe_book: bool = False) -> QuoteSnapshot:
+        """Read-only quote for a chart symbol. Does not change the execution symbol."""
+        with self._lock:
+            return self._get_quote_unlocked(
+                symbol=str(symbol or self.symbol), probe_book=probe_book, allow_retry=True
+            )
+
     def _get_quote_unlocked(
         self, *, symbol: str, probe_book: bool, allow_retry: bool
     ) -> QuoteSnapshot:

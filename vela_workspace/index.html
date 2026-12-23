@@ -235,10 +235,18 @@
         </section>
         <div class="chart-toolbar">
           <div class="chart-toolbar__left">
-            <h2>BTCUSD</h2>
-            <span class="tf">M1</span>
+            <label class="symbol-selector-wrap">SYMBOL
+              <select id="symbol-selector" aria-label="Central symbol selector"></select>
+            </label>
+            <label class="symbol-selector-wrap">TF
+              <select id="timeframe-selector" aria-label="Chart timeframe"></select>
+            </label>
+            <h2 id="chart-symbol-label">BTCUSD</h2>
+            <span class="tf" id="chart-timeframe-label">M1</span>
             <span class="tf">VPVR</span>
-            <span class="tf muted">COINBASE SPOT BTC-USD</span>
+            <span class="tf muted" id="chart-feed-label">BROKER + COINBASE BTC</span>
+            <span class="tf muted" id="chart-broker-symbol">BTCUSD</span>
+            <span class="tf muted" id="brain-context-label">LIVE BRAIN · BTCUSD</span>
           </div>
           <p class="engine-line"><span>ENGINE</span><b id="chart-status">INITIALIZING</b></p>
           <div class="chart-live"><i></i> STREAMING</div>

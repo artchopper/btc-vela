@@ -50,6 +50,8 @@ from src.bridge import CONFIG, SignalValidator, assert_safe_config, process_even
 from src.live_hub import LiveHub
 from src.gateway_auth import load_gateway_token
 
+from src.chart_symbols import ChartContext, catalog_payload, get_instrument, list_broker_symbols_safe, resolve_broker_symbol
+
 from src.market_data import get_bars, get_symbol_info
 
 from src.binance_feed import BinanceUsdMFuturesFeed
@@ -361,6 +363,8 @@ LIVE_HUB: LiveHub | None = None
 WS_LIVE: WsLiveServer | None = None
 
 CONTROLLER_STARTING = False
+
+CHART_CONTEXT = ChartContext()
 
 
 
@@ -728,6 +732,14 @@ class Handler(BaseHTTPRequestHandler):
 
             try:
 
+                requested = ""
+                if "?" in self.path:
+                    requested = str(parse_qs(urlparse(self.path).query).get("symbol", [""])[0] or "")
+                if requested and requested.upper() != str(state.mt5.symbol).upper():
+                    quote = state.mt5.get_quote_for(requested)
+                    _json_response(self, 200, {"ok": True, "quote": quote.to_dict(), "chart_symbol": requested})
+                    return
+
                 quote = state.mt5.get_quote()
 
                 state.mt5_error = None
@@ -766,11 +778,34 @@ class Handler(BaseHTTPRequestHandler):
 
         query = parse_qs(urlparse(self.path).query)
 
+        if path == "/chart/symbols":
+
+            available = list_broker_symbols_safe(state.mt5)
+            resolved = {}
+            for instrument_id in ("BTCUSD", "XAUUSD", "US500", "US30"):
+                broker = resolve_broker_symbol(instrument_id, available or None)
+                if broker:
+                    resolved[instrument_id] = broker
+            _json_response(self, 200, catalog_payload(resolved=resolved))
+
+            return
+
+        if path == "/chart/context":
+
+            _json_response(self, 200, CHART_CONTEXT.snapshot())
+
+            return
+
         if path == "/symbol":
 
             try:
 
-                _json_response(self, 200, get_symbol_info(state.mt5))
+                requested = str(query.get("symbol", [""])[0] or "")
+                item = get_instrument(requested) if requested else None
+                broker = None
+                if item:
+                    broker = resolve_broker_symbol(item["id"], list_broker_symbols_safe(state.mt5) or None)
+                _json_response(self, 200, get_symbol_info(state.mt5, broker or requested or None))
 
             except Exception as exc:
 
@@ -782,6 +817,11 @@ class Handler(BaseHTTPRequestHandler):
 
             try:
 
+                requested = str(query.get("symbol", [""])[0] or "")
+                item = get_instrument(requested) if requested else None
+                broker = None
+                if item:
+                    broker = resolve_broker_symbol(item["id"], list_broker_symbols_safe(state.mt5) or None)
                 payload = get_bars(
 
                     state.mt5,
@@ -789,6 +829,8 @@ class Handler(BaseHTTPRequestHandler):
                     timeframe=query.get("timeframe", ["1"])[0],
 
                     limit=int(query.get("limit", ["500"])[0]),
+
+                    symbol=broker or requested or None,
 
                 )
 
@@ -1149,6 +1191,42 @@ class Handler(BaseHTTPRequestHandler):
         if state is None:
 
             _json_response(self, 503, {"ok": False, "error": "not_ready"})
+
+            return
+
+        if path == "/chart/context":
+
+            length = int(self.headers.get("Content-Length", "0"))
+
+            if length <= 0 or length > MAX_BODY:
+
+                _json_response(self, 413, {"ok": False, "error": "invalid_body_size"})
+
+                return
+
+            try:
+
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+
+                instrument = str((payload or {}).get("instrument") or "")
+
+                timeframe = str((payload or {}).get("timeframe") or CHART_CONTEXT.timeframe)
+
+                item = get_instrument(instrument)
+
+                if item is None:
+
+                    _json_response(self, 422, {"ok": False, "error": "unsupported_instrument"})
+
+                    return
+
+                broker = resolve_broker_symbol(item["id"], list_broker_symbols_safe(state.mt5) or None)
+
+                _json_response(self, 200, CHART_CONTEXT.select(item["id"], timeframe, broker))
+
+            except Exception as exc:
+
+                _json_response(self, 400, {"ok": False, "error": str(exc)})
 
             return
 

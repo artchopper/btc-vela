@@ -4,6 +4,12 @@ import type { OHLCV } from '@luxalgo/vela';
 
 import { CoinbaseProvider } from '@luxalgo/vela/providers/coinbase';
 
+import { BinanceProvider } from '@luxalgo/vela/providers/binance';
+
+import { BrokerMt5Provider } from './broker_provider';
+
+import { symbolStore, TIMEFRAMES, type ChartSelection } from './symbols';
+
 import type { VelaWorkspace as VelaWorkspaceType } from '@luxalgo/vela/workspace';
 
 import {
@@ -1095,13 +1101,15 @@ async function bootVela() {
 
   await whenSized(host);
 
+  const bootSelection = symbolStore.selection();
+
   ws = new VelaWorkspace('#vela-chart', {
 
     layout: false,
 
-    symbol: 'COINBASE:BTC-USD',
+    symbol: bootSelection.instrument.vela_symbol,
 
-    timeframe: '1',
+    timeframe: bootSelection.timeframe,
 
     bars: 300,
 
@@ -1117,13 +1125,19 @@ async function bootVela() {
 
   bindChartResize(host);
 
-  $('chart-status').textContent = 'Connecting Coinbase BTC-USD spot feed...';
+  $('chart-status').textContent = 'Connecting Vela providers...';
+
+  await chart.data.registerProvider('broker', new BrokerMt5Provider());
 
   await chart.data.registerProvider('coinbase', new CoinbaseProvider());
 
-  await chart.setMarket({ symbol: 'COINBASE:BTC-USD', timeframe: '1', bars: 300 });
+  await chart.data.registerProvider('binance', new BinanceProvider());
+
+  await applyVelaMarket(bootSelection);
 
   await chart.ready();
+
+  await applyVelaMarket(symbolStore.selection());
 
   ws.setTheme(terminalTheme);
 
@@ -1153,7 +1167,235 @@ async function bootVela() {
 
   ws.resize();
 
-  $('chart-status').textContent = 'Chart live — Python Brain connected';
+  symbolStore.subscribe((selection) => { void applyVelaMarket(selection); });
+
+}
+
+
+
+async function brokerBarsAvailable(symbol: string, timeframe: string): Promise<boolean> {
+
+  try {
+
+    const payload = await json(`/bridge/bars?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}&limit=2`) as { bars?: unknown[] };
+
+    return Array.isArray(payload.bars) && payload.bars.length > 0;
+
+  } catch {
+
+    return false;
+
+  }
+
+}
+
+
+
+async function applyVelaMarket(selection: ChartSelection): Promise<void> {
+
+  if (!chart) return;
+
+  const instrument = selection.instrument;
+
+  paintSymbolChrome(selection);
+
+  const brokerReady = await brokerBarsAvailable(instrument.broker_symbol, selection.timeframe);
+
+  const market = brokerReady || !instrument.vela_fallback ? instrument.vela_symbol : instrument.vela_fallback;
+
+  try {
+
+    await chart.setMarket({ symbol: market, timeframe: selection.timeframe, bars: 300 });
+
+    if (brokerReady) {
+
+      $('chart-status').textContent = `Vela ${instrument.broker_symbol} · broker bars`;
+
+    } else if (instrument.vela_fallback) {
+
+      $('chart-status').textContent = `Vela fallback ${instrument.vela_fallback} · broker bars unavailable`;
+
+    } else {
+
+      $('chart-status').textContent = `Vela broker bars unavailable · ${instrument.broker_symbol}`;
+
+    }
+
+  } catch (error) {
+
+    $('chart-status').textContent = `Vela market error: ${String(error)}`;
+
+  }
+
+  syncMarketDataSubscriptions(selection);
+
+  void persistChartContext(selection);
+
+}
+
+
+
+function paintSymbolChrome(selection: ChartSelection): void {
+
+  const instrument = selection.instrument;
+
+  setText('chart-symbol-label', instrument.id);
+
+  setText('chart-broker-symbol', instrument.broker_symbol);
+
+  setText('chart-timeframe-label', selection.timeframe === 'D' ? 'D1' : `M${selection.timeframe}`);
+
+  setText('chart-feed-label', instrument.execution ? 'BROKER + COINBASE BTC' : `BROKER ${instrument.broker_symbol}`);
+
+  setText('brain-context-label', instrument.brain_execution ? 'LIVE BRAIN · BTCUSD' : 'CHART MONITOR · EXECUTION BTCUSD');
+
+  const select = document.getElementById('symbol-selector') as HTMLSelectElement | null;
+
+  if (select && select.value !== instrument.id) select.value = instrument.id;
+
+  const tf = document.getElementById('timeframe-selector') as HTMLSelectElement | null;
+
+  if (tf && tf.value !== selection.timeframe) tf.value = selection.timeframe;
+
+}
+
+
+
+function syncMarketDataSubscriptions(selection: ChartSelection): void {
+
+  if (selection.instrument.id === 'BTCUSD') {
+
+    connectCoinbaseMarketStream();
+
+    return;
+
+  }
+
+  stopCoinbaseMarketStream();
+
+  coinbaseSetStatus(false, `${selection.instrument.id} BROKER FEED`);
+
+}
+
+
+
+async function persistChartContext(selection: ChartSelection): Promise<void> {
+
+  try {
+
+    await fetch('/bridge/chart/context', {
+
+      method: 'POST',
+
+      headers: { 'Content-Type': 'application/json' },
+
+      body: JSON.stringify({ instrument: selection.instrument.id, timeframe: selection.timeframe }),
+
+    });
+
+  } catch {
+
+    /* chart selection still applies locally */
+
+  }
+
+}
+
+
+
+async function loadChartCatalog(): Promise<void> {
+
+  try {
+
+    const payload = await json('/bridge/chart/symbols') as { instruments?: Array<Record<string, unknown>> };
+
+    const rows = Array.isArray(payload.instruments) ? payload.instruments : [];
+
+    if (!rows.length) return;
+
+    symbolStore.replaceCatalog(rows.map((row) => ({
+
+      id: String(row.id) as ChartSelection['instrument']['id'],
+
+      label: String(row.label || row.id),
+
+      broker_symbol: String(row.broker_symbol || row.id),
+
+      coinbase: row.coinbase ? String(row.coinbase) : null,
+
+      binance: row.binance ? String(row.binance) : null,
+
+      vela_symbol: String(row.vela_symbol || `BROKER:${row.broker_symbol || row.id}`),
+
+      vela_fallback: row.vela_fallback ? String(row.vela_fallback) : null,
+
+      execution: row.execution === true,
+
+      brain_execution: row.brain_execution === true,
+
+    })));
+
+  } catch {
+
+    /* keep built-in catalog */
+
+  }
+
+}
+
+
+
+function wireSymbolSelector(): void {
+
+  const select = document.getElementById('symbol-selector') as HTMLSelectElement | null;
+
+  const tf = document.getElementById('timeframe-selector') as HTMLSelectElement | null;
+
+  if (select) {
+
+    select.replaceChildren();
+
+    for (const row of symbolStore.list()) {
+
+      const option = document.createElement('option');
+
+      option.value = row.id;
+
+      option.textContent = row.label;
+
+      select.append(option);
+
+    }
+
+    select.addEventListener('change', () => { symbolStore.select(select.value); });
+
+  }
+
+  if (tf) {
+
+    tf.replaceChildren();
+
+    for (const value of TIMEFRAMES) {
+
+      const option = document.createElement('option');
+
+      option.value = value;
+
+      option.textContent = value === 'D' ? 'D1' : `M${value}`;
+
+      tf.append(option);
+
+    }
+
+    tf.addEventListener('change', () => {
+
+      const current = symbolStore.selection();
+
+      symbolStore.select(current.instrument.id, tf.value);
+
+    });
+
+  }
 
 }
 
@@ -1339,11 +1581,17 @@ wireSectionNav();
 
 
 
-void bootVela().catch(error => {
+void loadChartCatalog().finally(() => {
 
-  console.error('Vela boot failed', error);
+  wireSymbolSelector();
 
-  $('chart-status').textContent = `Vela boot error: ${String(error)}`;
+  void bootVela().catch(error => {
+
+    console.error('Vela boot failed', error);
+
+    $('chart-status').textContent = `Vela boot error: ${String(error)}`;
+
+  });
 
 });
 
@@ -3921,7 +4169,7 @@ window.setInterval(() => {
   }
 }, 3000);
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopCoinbaseMarketStream(); else connectCoinbaseMarketStream(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopCoinbaseMarketStream(); else if (symbolStore.selection().instrument.id === 'BTCUSD') connectCoinbaseMarketStream(); });
 
 window.addEventListener('beforeunload', () => {
   stopCoinbaseMarketStream();
