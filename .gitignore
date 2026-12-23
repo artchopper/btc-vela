@@ -1,0 +1,30 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+vela_workspace/node_modules/
+vela_workspace/dist/
+vela_workspace/tsconfig.tsbuildinfo
+vela_workspace/.vite/
+.env
+
+# Local execution gateway credential (never commit/share)
+.gateway_token
+
+# Staging publish ignores
+config.json
+config.json.bak*
+.env
+.gateway_token
+logs/
+state/
+data/
+research_cache/
+backups/
+audit_backup*/
+*.log
+*.ex5
+.cursor/
+*.bak
+*.bak_*

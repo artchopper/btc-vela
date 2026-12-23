@@ -1,0 +1,4 @@
+# Runtime dependencies for BTC VELA BRIDGE
+# Pinned to the versions verified on this PC. Do not upgrade blindly.
+MetaTrader5==5.0.6231
+websockets==15.0.1

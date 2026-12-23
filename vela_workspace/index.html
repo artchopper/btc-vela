@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#090713">
+<script>
+(function () {
+  try {
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    const resetToTop = () => {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    resetToTop();
+    window.addEventListener("pageshow", () => {
+      resetToTop();
+      requestAnimationFrame(() => requestAnimationFrame(resetToTop));
+    });
+    window.addEventListener("load", () => {
+      resetToTop();
+      requestAnimationFrame(() => requestAnimationFrame(resetToTop));
+    }, { once: true });
+  } catch (_) {}
+})();
+</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>VELA — BTCUSD Institutional Terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<div class="atmosphere" aria-hidden="true">
+  <div class="atmosphere__wash"></div>
+  <div class="atmosphere__orb atmosphere__orb--a"></div>
+  <div class="atmosphere__orb atmosphere__orb--b"></div>
+  <div class="atmosphere__orb atmosphere__orb--c"></div>
+  <div class="atmosphere__orb atmosphere__orb--d"></div>
+  <div class="atmosphere__beam atmosphere__beam--a"></div>
+  <div class="atmosphere__beam atmosphere__beam--b"></div>
+  <div class="atmosphere__shape atmosphere__shape--a"></div>
+  <div class="atmosphere__shape atmosphere__shape--b"></div>
+  <div class="atmosphere__particles"></div>
+  <div class="atmosphere__vignette"></div>
+</div>
+<div class="shell">
+  <h1 class="sr-only">VELA BTCUSD institutional trading workstation</h1>
+
+  <header class="term-header" id="topnav">
+    <div class="term-header__brand">
+      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><path d="M7 8h7l6 17 6-17h7L23 33h-6L7 8Z" fill="currentColor"/><path d="M5 31h9M26 31h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".55"/></svg></div>
+      <b class="brand-name">VELA</b>
+      <span class="live-badge" id="header-live"><i></i> LIVE</span>
+      <span class="broker-label" aria-label="Detected trading broker"><span>BROKER</span><b id="broker-name">DETECTING</b></span><span class="broker-discovery" id="broker-detected-list" aria-hidden="true">SCANNING TERMINALS</span>
+    </div>
+
+    <div class="term-header__price" aria-label="Live price">
+      <b id="live-price" class="mono live-price">&mdash;</b>
+    </div>
+
+    <div class="term-header__status" aria-label="Connection status">
+      <div class="chip stream" data-stream="DISCONNECTED"><span>WS</span><b id="stream-state">DISCONNECTED</b></div>
+      <div class="chip"><span>MT5</span><b id="mt5-status">CHECKING</b></div>
+      <div class="chip"><span>BRAIN</span><b id="brain-controller">CHECKING</b></div>
+      <div class="chip policy"><span>POLICY</span><b id="exec-policy">CHECKING</b></div>
+    </div>
+
+    <!-- Hidden mirrors — keep JS bindings without cluttering the header -->
+    <div class="sr-only" aria-hidden="true">
+      <span id="clock">--:--:--</span>
+      <small id="spread">&mdash;</small>
+      <small id="stream-fresh">NO STREAM</small>
+      <b id="bid"></b>
+      <b id="ask"></b>
+      <b id="mid"></b>
+      <b id="quote-age"></b>
+      <em id="spread-flag" class="flag"></em>
+      <b id="exchange-status">CHECKING</b>
+      <b id="bridge-status">CHECKING</b>
+      <b id="gateway-status">CHECKING</b>
+      <b id="ea-status">WAITING</b>
+      <span id="frontend-status">LIVE</span>
+      <span id="broker-status">CHECKING</span>
+    </div>
+  </header>
+
+  <section class="system-health" aria-label="Critical system health">
+    <div class="system-health__label"><i></i><span>CORE SYSTEMS</span></div>
+    <div class="system-health__items">
+      <div class="system-health__item" data-health="ea"><span>EA HEARTBEAT</span><b id="top-ea" class="is-warn">CHECKING</b></div>
+      <div class="system-health__item" data-health="gateway"><span>GATEWAY</span><b id="top-gateway" class="is-warn">CHECKING</b></div>
+      <div class="system-health__item" data-health="brain"><span>PYTHON BRAIN</span><b id="top-brain" class="is-warn">CHECKING</b></div>
+      <div class="system-health__item" data-health="mt5"><span>MT5 TERMINAL</span><b id="top-mt5" class="is-warn">CHECKING</b></div>
+      <div class="system-health__item" data-health="feed"><span>MARKET FEED</span><b id="top-feed" class="is-warn">CHECKING</b></div>
+      <div class="system-health__item" data-health="queue"><span>SIGNAL QUEUE</span><b id="top-queue" class="is-neutral">—</b></div>
+    </div>
+    <div class="system-health__stamp" id="top-health-updated">LIVE STATUS</div>
+  </section>
+
+  <main class="workstation" id="trading">
+    <div class="chart-column">
+      <section class="chart-stage" aria-label="Price chart">
+        <div class="position-rail-pair" id="position-rail-pair" aria-label="Independent BUY and SELL positions">
+          <article class="position-rail position-rail--buy" id="position-rail-buy" data-side="buy" data-pl="flat" aria-label="BUY positions">
+            <div class="position-rail__side"><span class="position-rail__kicker">POS</span><b class="position-rail__dir">BUY</b><small id="buy-live">FLAT</small></div>
+            <div class="position-rail__stats" role="group">
+              <div class="position-rail__stat"><span>Vol</span><b id="buy-lots" class="mono">—</b></div>
+              <div class="position-rail__stat"><span>Legs</span><b id="buy-positions" class="mono">0</b></div>
+              <div class="position-rail__stat"><span>Entry</span><b id="buy-avg" class="mono">—</b></div>
+              <div class="position-rail__stat"><span>Peak</span><b class="mono">—</b></div>
+              <div class="position-rail__stat"><span>Floor</span><b class="mono">OFF</b></div>
+            </div>
+            <div class="position-rail__pl"><span>P/L</span><b id="buy-pl" class="mono">0.00 USD</b><small id="buy-status">FLAT</small></div>
+          </article>
+          <article class="position-rail position-rail--sell" id="position-rail-sell" data-side="sell" data-pl="flat" aria-label="SELL positions">
+            <div class="position-rail__side"><span class="position-rail__kicker">POS</span><b class="position-rail__dir">SELL</b><small id="sell-live">FLAT</small></div>
+            <div class="position-rail__stats" role="group">
+              <div class="position-rail__stat"><span>Vol</span><b id="sell-lots" class="mono">—</b></div>
+              <div class="position-rail__stat"><span>Legs</span><b id="sell-positions" class="mono">0</b></div>
+              <div class="position-rail__stat"><span>Entry</span><b id="sell-avg" class="mono">—</b></div>
+              <div class="position-rail__stat"><span>Peak</span><b class="mono">—</b></div>
+              <div class="position-rail__stat"><span>Floor</span><b class="mono">OFF</b></div>
+            </div>
+            <div class="position-rail__pl"><span>P/L</span><b id="sell-pl" class="mono">0.00 USD</b><small id="sell-status">FLAT</small></div>
+          </article>
+        </div>
+        <div class="sr-only" aria-hidden="true">
+          <div class="position-rail" id="position-rail" data-side="flat" data-pl="flat">
+          <div class="position-rail__side">
+            <span class="position-rail__kicker">POS</span>
+            <b id="basket-side" class="position-rail__dir">FLAT</b>
+            <small id="basket-live">WAITING</small>
+          </div>
+          <div class="position-rail__stats" role="group">
+            <div class="position-rail__stat">
+              <span>Vol</span>
+              <b id="basket-lots" class="mono">&mdash;</b>
+            </div>
+            <div class="position-rail__stat">
+              <span>Legs</span>
+              <b id="basket-positions" class="mono">&mdash;</b>
+            </div>
+            <div class="position-rail__stat">
+              <span>Entry</span>
+              <b id="basket-avg" class="mono">&mdash;</b>
+            </div>
+            <div class="position-rail__stat">
+              <span>Peak</span>
+              <b id="pos-peak" class="mono">&mdash;</b>
+            </div>
+            <div class="position-rail__stat">
+              <span>Floor</span>
+              <b id="pos-lock-floor" class="mono">&mdash;</b>
+            </div>
+          </div>
+          <div class="position-rail__pl">
+            <span>P/L</span>
+            <b id="basket-pl" class="mono">&mdash;</b>
+            <small id="basket-unit-status">WAITING</small>
+          </div>
+          <span class="sr-only" aria-hidden="true">
+            <b id="acct-balance">UNAVAILABLE</b>
+            <b id="acct-equity">UNAVAILABLE</b>
+          </span>
+          </div>
+        </div>
+        <section class="orderflow-monitor" id="orderflow-monitor" aria-label="Independent Order Flow Signals" aria-live="polite">
+          <header class="orderflow-monitor__head">
+            <div><span class="orderflow-monitor__eyebrow">BINANCE USD-M FUTURES</span><h2>ORDER FLOW SIGNAL MONITOR</h2><small>Five independent engines · BUY and SELL evaluated separately</small></div>
+            <div class="orderflow-monitor__live"><i></i><b id="of-monitor-status">WAITING FOR FEED</b><small id="of-monitor-count">0 ACTIVE</small></div>
+          </header>
+          <div class="orderflow-monitor__grid">
+<article class="of-signal-card" data-setup="ABSORPTION">
+          <div class="of-signal-card__title"><span>01</span><b>Absorption</b></div>
+          <div class="of-signal-card__sides"><div class="of-signal-side" id="of-absorption-buy" data-side="buy" data-active="false">
+              <div class="of-signal-side__top"><b>BUY</b><strong id="of-absorption-buy-confidence">—</strong></div>
+              <span id="of-absorption-buy-status">SCANNING</span>
+              <small id="of-absorption-buy-reason">Waiting for setup</small>
+            </div><div class="of-signal-side" id="of-absorption-sell" data-side="sell" data-active="false">
+              <div class="of-signal-side__top"><b>SELL</b><strong id="of-absorption-sell-confidence">—</strong></div>
+              <span id="of-absorption-sell-status">SCANNING</span>
+              <small id="of-absorption-sell-reason">Waiting for setup</small>
+            </div></div>
+        </article><article class="of-signal-card" data-setup="EXHAUSTION">
+          <div class="of-signal-card__title"><span>02</span><b>Exhaustion</b></div>
+          <div class="of-signal-card__sides"><div class="of-signal-side" id="of-exhaustion-buy" data-side="buy" data-active="false">
+              <div class="of-signal-side__top"><b>BUY</b><strong id="of-exhaustion-buy-confidence">—</strong></div>
+              <span id="of-exhaustion-buy-status">SCANNING</span>
+              <small id="of-exhaustion-buy-reason">Waiting for setup</small>
+            </div><div class="of-signal-side" id="of-exhaustion-sell" data-side="sell" data-active="false">
+              <div class="of-signal-side__top"><b>SELL</b><strong id="of-exhaustion-sell-confidence">—</strong></div>
+              <span id="of-exhaustion-sell-status">SCANNING</span>
+              <small id="of-exhaustion-sell-reason">Waiting for setup</small>
+            </div></div>
+        </article><article class="of-signal-card" data-setup="IMBALANCE">
+          <div class="of-signal-card__title"><span>03</span><b>Stacked Imbalance</b></div>
+          <div class="of-signal-card__sides"><div class="of-signal-side" id="of-imbalance-buy" data-side="buy" data-active="false">
+              <div class="of-signal-side__top"><b>BUY</b><strong id="of-imbalance-buy-confidence">—</strong></div>
+              <span id="of-imbalance-buy-status">SCANNING</span>
+              <small id="of-imbalance-buy-reason">Waiting for setup</small>
+            </div><div class="of-signal-side" id="of-imbalance-sell" data-side="sell" data-active="false">
+              <div class="of-signal-side__top"><b>SELL</b><strong id="of-imbalance-sell-confidence">—</strong></div>
+              <span id="of-imbalance-sell-status">SCANNING</span>
+              <small id="of-imbalance-sell-reason">Waiting for setup</small>
+            </div></div>
+        </article><article class="of-signal-card" data-setup="DELTA_DIVERGENCE">
+          <div class="of-signal-card__title"><span>04</span><b>Delta Divergence</b></div>
+          <div class="of-signal-card__sides"><div class="of-signal-side" id="of-delta-divergence-buy" data-side="buy" data-active="false">
+              <div class="of-signal-side__top"><b>BUY</b><strong id="of-delta-divergence-buy-confidence">—</strong></div>
+              <span id="of-delta-divergence-buy-status">SCANNING</span>
+              <small id="of-delta-divergence-buy-reason">Waiting for setup</small>
+            </div><div class="of-signal-side" id="of-delta-divergence-sell" data-side="sell" data-active="false">
+              <div class="of-signal-side__top"><b>SELL</b><strong id="of-delta-divergence-sell-confidence">—</strong></div>
+              <span id="of-delta-divergence-sell-status">SCANNING</span>
+              <small id="of-delta-divergence-sell-reason">Waiting for setup</small>
+            </div></div>
+        </article><article class="of-signal-card" data-setup="TRAPPED_TRADERS">
+          <div class="of-signal-card__title"><span>05</span><b>Trapped Traders</b></div>
+          <div class="of-signal-card__sides"><div class="of-signal-side" id="of-trapped-traders-buy" data-side="buy" data-active="false">
+              <div class="of-signal-side__top"><b>BUY</b><strong id="of-trapped-traders-buy-confidence">—</strong></div>
+              <span id="of-trapped-traders-buy-status">SCANNING</span>
+              <small id="of-trapped-traders-buy-reason">Waiting for setup</small>
+            </div><div class="of-signal-side" id="of-trapped-traders-sell" data-side="sell" data-active="false">
+              <div class="of-signal-side__top"><b>SELL</b><strong id="of-trapped-traders-sell-confidence">—</strong></div>
+              <span id="of-trapped-traders-sell-status">SCANNING</span>
+              <small id="of-trapped-traders-sell-reason">Waiting for setup</small>
+            </div></div>
+        </article>
+          </div>
+          <footer class="orderflow-monitor__foot"><span>LIVE SIGNAL STATES</span><small>Each setup can trigger independently. No cross-signal consensus required.</small></footer>
+        </section>
+        <div class="chart-toolbar">
+          <div class="chart-toolbar__left">
+            <h2>BTCUSD</h2>
+            <span class="tf">M1</span>
+            <span class="tf">VPVR</span>
+            <span class="tf muted">COINBASE SPOT BTC-USD</span>
+          </div>
+          <p class="engine-line"><span>ENGINE</span><b id="chart-status">INITIALIZING</b></p>
+          <div class="chart-live"><i></i> STREAMING</div>
+        </div>
+        <div id="vela-chart" class="vela-host"></div>
+      </section>
+    </div>
+
+    <aside class="rail" aria-label="Market intelligence">
+      <details class="panel">
+        <summary class="panel-hd">Brain <small id="brain-state">WAIT</small></summary>
+        <div class="kv"><span>Action</span><b id="brain-action">&mdash;</b></div>
+        <div class="kv"><span>Bias</span><b id="brain-bias">&mdash;</b></div>
+        <div class="kv"><span>Thesis</span><b id="brain-thesis">&mdash;</b></div>
+        <div class="kv"><span>Thesis class</span><b id="brain-thesis-class">&mdash;</b></div>
+        <div class="kv"><span>Market state</span><b id="brain-market-state">&mdash;</b></div>
+        <div class="kv"><span>Market regime</span><b id="brain-market-regime">&mdash;</b></div>
+        <div class="kv"><span>Entry quality</span><b id="brain-entry-quality">&mdash;</b></div>
+        <div class="kv"><span>Management</span><b id="brain-management">&mdash;</b></div>
+        <div class="kv"><span>Decision</span><b id="brain-decision-label">&mdash;</b></div>
+        <div class="kv"><span>Previous</span><b id="brain-previous">&mdash;</b></div>
+        <div class="kv"><span>Hold / exit</span><b id="brain-hold-exit">&mdash;</b></div>
+        <div class="kv"><span>Opposite</span><b id="brain-opposite">&mdash;</b></div>
+        <div class="kv"><span>First weakening</span><b id="brain-weakening">&mdash;</b></div>
+        <div class="kv"><span>Exit pressure</span><b id="brain-exit-pressure">&mdash;</b></div>
+        <div class="kv"><span>Confidence</span><b id="brain-confidence" class="mono">&mdash;</b></div>
+        <div class="kv"><span>Regime</span><b id="brain-regime">&mdash;</b></div>
+        <div class="kv"><span>Opportunity</span><b id="brain-opportunity">&mdash;</b></div>
+        <div class="kv"><span>Data quality</span><b id="brain-quality">&mdash;</b></div>
+        <div class="kv"><span>Block</span><b id="brain-block">&mdash;</b></div>
+        <div class="kv"><span>Mode</span><b id="brain-mode">&mdash;</b></div>
+        <div class="kv"><span>Reason</span><b id="brain-reason">&mdash;</b></div>
+        <div class="kv"><span>Support</span><b id="brain-support">&mdash;</b></div>
+        <div class="kv"><span>Oppose</span><b id="brain-oppose">&mdash;</b></div>
+        <div class="kv"><span>Bullish</span><b id="brain-bullish">&mdash;</b></div>
+        <div class="kv"><span>Bearish</span><b id="brain-bearish">&mdash;</b></div>
+        <div class="kv"><span>Last submit</span><b id="brain-last-submit">&mdash;</b></div>
+        <div class="kv"><span>Last autopsy</span><b id="brain-autopsy">&mdash;</b></div>
+        <div class="kv"><span>Win rate / regime</span><b id="brain-learn-regime">&mdash;</b></div>
+        <div class="kv"><span>Avg MFE / MAE</span><b id="brain-learn-excursions">&mdash;</b></div>
+        <div class="kv"><span>Avg giveback</span><b id="brain-learn-giveback">&mdash;</b></div>
+        <div class="kv"><span>Learning</span><b id="brain-learning">&mdash;</b></div>
+        <p class="fine" id="brain-risk">Python Brain is the only decision-maker. UI is read-only.</p>
+      </details>
+
+      <details class="panel">
+        <summary class="panel-hd">Live activity <small id="activity-stream-state">WAITING</small></summary>
+        <div id="live-activity-feed" class="activity-log is-empty" aria-live="polite">Waiting for live stream…</div>
+        <p class="fine">Timestamped brain, submit, and execution events from the bridge stream.</p>
+      </details>
+
+      <details class="panel" open>
+        <summary class="panel-hd">Order book <small id="book-quality">CHECKING</small></summary>
+        <div class="book-meta">
+          <span>Imbalance <b id="book-imbalance" class="mono">&mdash;</b></span>
+          <span>Mid <b id="book-mid" class="mono">&mdash;</b></span>
+        </div>
+        <div class="book-grid" aria-hidden="false">
+          <div class="book-col asks" id="book-asks"><div class="empty-note">Waiting for L2…</div></div>
+          <div class="book-col bids" id="book-bids"></div>
+        </div>
+        <p class="fine">Coinbase BTC-USD spot Level 2. Not Tickmill DOM. Spoofing: UNAVAILABLE.</p>
+      </details>
+
+      <details class="panel">
+        <summary class="panel-hd">Order flow <small id="flow-meta">WAITING</small></summary>
+        <div class="metric-row">
+          <div><small>DELTA</small><b id="flow-delta" class="mono">&mdash;</b></div>
+          <div><small>BUY</small><b id="flow-buy" class="mono">&mdash;</b></div>
+          <div><small>SELL</small><b id="flow-sell" class="mono">&mdash;</b></div>
+        </div>
+        <p id="flow-empty" class="empty-note">Waiting for Coinbase BTC-USD executed trades.</p>
+        <div id="flow-chart" class="flow-chart" hidden></div>
+        <p class="fine">Coinbase BTC-USD executed trade feed. Side is exchange-reported; absorption is not inferred.</p>
+      </details>
+
+      <details class="panel">
+        <summary class="panel-hd">Volume profile <small id="vp-poc">POC —</small></summary>
+        <p id="vp-empty" class="empty-note">Waiting for footprint bars.</p>
+        <div id="vp-chart" class="vp-chart" hidden></div>
+        <p class="fine">Coinbase BTC-USD executed base volume by price level.</p>
+      </details>
+
+      <details class="panel">
+        <summary class="panel-hd">System health <span id="health-orb" class="health-orb" aria-hidden="true"></span></summary>
+        <div class="kv"><span>Queue</span><b id="queue-live" class="mono">&mdash;</b></div>
+        <div class="kv"><span>Signal path</span><b id="signal-status">&mdash;</b></div>
+        <div class="kv"><span>Exec mode</span><b id="exec-mode">&mdash;</b></div>
+        <div class="kv"><span>Entries</span><b id="policy-entries">OFF</b></div>
+        <div class="kv"><span>Exits</span><b id="policy-exits">ON</b></div>
+        <div class="kv"><span>Uptime</span><b id="uptime" class="mono">&mdash;</b></div>
+        <div class="kv"><span>Validated</span><b id="events" class="mono">&mdash;</b></div>
+        <div class="kv"><span>Rejected</span><b id="rejected" class="mono">&mdash;</b></div>
+        <div class="kv"><span>Orders cfg</span><b id="orders-state">&mdash;</b></div>
+        <div class="kv"><span>Bridge mode</span><b id="bridge-mode">&mdash;</b></div>
+        <div class="kv"><span>Book state</span><b id="book-state">&mdash;</b></div>
+        <div class="kv"><span>Tick vol</span><b id="tick-volume" class="mono">&mdash;</b></div>
+        <div class="kv"><span>Last px</span><b id="last-price" class="mono">&mdash;</b></div>
+        <p id="spec-line" class="fine">Instrument spec waiting.</p>
+        <p id="health-detail" class="fine">Diagnostics waiting.</p>
+        <div id="diag-log" class="diag-log" aria-live="polite"></div>
+      </details>
+    </aside>
+  </main>
+
+  <section class="lower" id="activity" aria-label="Decision and execution timeline">
+    <div class="lower-head">
+      <div>
+        <span class="lower-kicker">OPS DECK</span>
+        <h2>Decisions &amp; execution</h2>
+      </div>
+      <p class="lower-note">Brain intention ≠ fill · Fills require MT5 confirmation · EXIT ONLY policy</p>
+    </div>
+
+    <div class="lower-grid">
+      <article class="ops-panel">
+        <header class="ops-panel__hd">
+          <div>
+            <span>Brain timeline</span>
+            <small>Verified decisions only</small>
+          </div>
+        </header>
+        <div id="bot-intent-log" class="timeline" aria-live="polite">
+          <div class="timeline-empty">Waiting for first Brain decision…</div>
+        </div>
+      </article>
+
+      <article class="ops-panel">
+        <header class="ops-panel__hd">
+          <div>
+            <span>Execution tape</span>
+            <small id="tape-state">WAITING</small>
+          </div>
+        </header>
+        <div class="pipeline" aria-label="Execution pipeline counts">
+          <div class="pipe"><small>QUEUED</small><b id="exec-queued" class="mono mirror-queued">&mdash;</b></div>
+          <div class="pipe"><small>RECEIVED</small><b id="exec-acked" class="mono mirror-acked">&mdash;</b></div>
+          <div class="pipe"><small>SENT</small><b id="exec-sent" class="mono mirror-sent">&mdash;</b></div>
+          <div class="pipe fill"><small>FILLED</small><b id="exec-filled" class="mono mirror-filled">&mdash;</b></div>
+          <div class="pipe rej"><small>REJECTED</small><b id="exec-rejected" class="mono mirror-rejected">&mdash;</b></div>
+          <div class="pipe"><small>OTHER</small><b id="exec-other" class="mono">&mdash;</b></div>
+        </div>
+        <div id="activity-log" class="activity-log is-empty" aria-live="polite">Waiting for gateway activity…</div>
+      </article>
+
+      <article class="ops-panel ops-panel--signal">
+        <header class="ops-panel__hd">
+          <div>
+            <span>Signal</span>
+            <small id="last-signal-state">&mdash;</small>
+          </div>
+          <b id="basket-assess" class="ops-assess">WAITING</b>
+        </header>
+
+        <div class="signal-hero">
+          <div id="last-directive" class="directive standby">STANDBY</div>
+          <div class="signal-hero__px">
+            <span>Signal px</span>
+            <b id="last-signal-px" class="mono">&mdash;</b>
+          </div>
+        </div>
+
+        <div class="signal-counts" aria-label="Signal counts">
+          <div><small>BUY</small><b id="sig-buy" class="mono">&mdash;</b></div>
+          <div><small>SELL</small><b id="sig-sell" class="mono">&mdash;</b></div>
+          <div><small>EXIT</small><b id="sig-exit" class="mono">&mdash;</b></div>
+        </div>
+
+        <div class="signal-facts">
+          <div class="signal-fact"><span>History</span><b id="basket-count" class="mono">&mdash;</b></div>
+          <div class="signal-fact"><span>Mix</span><b id="basket-mix">&mdash;</b></div>
+          <div class="signal-fact"><span>Latest</span><b id="basket-last">&mdash;</b></div>
+          <div class="signal-fact"><span>Tape</span><b id="basket-status">&mdash;</b></div>
+          <div class="signal-fact"><span>Age</span><b id="basket-age" class="mono">&mdash;</b></div>
+          <div class="signal-fact"><span>Target</span><b id="basket-target" class="mono">&mdash;</b></div>
+          <div class="signal-fact"><span>Dist</span><b id="basket-target-distance" class="mono">&mdash;</b></div>
+          <div class="signal-fact sr-only"><span>Grid</span><b id="basket-grid">0</b></div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Hidden mirrors for existing syncMirrors() bindings -->
+  <div class="sr-only" aria-hidden="true">
+    <b class="mirror-basket-side"></b>
+    <b class="mirror-basket-positions"></b>
+    <b class="mirror-basket-avg"></b>
+    <b class="mirror-basket-target"></b>
+    <b class="mirror-basket-pl"></b>
+    <b class="mirror-basket-unit-status"></b>
+    <b class="mirror-directive"></b>
+    <b class="mirror-signal-state"></b>
+    <b class="mirror-assess"></b>
+    <span id="kept-telemetry"></span>
+    <span id="intelligence"></span>
+    <span id="diagnostics"></span>
+  </div>
+
+  <footer class="term-footer">
+    <span>VELA institutional terminal · Demo only · BTCUSD</span>
+    <span id="foot-meta">Python Brain → Gateway → MT5 AUTO-DETECTED · DEMO ONLY</span>
+  </footer>
+</div>
+<script type="module" src="/src/main.ts?v=20261222-buy-sell-poll-2"></script>
+</body>
+</html>
+
+

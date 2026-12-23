@@ -1,0 +1,97 @@
+{
+  "instrument": "BTCUSD",
+  "mode": "BRAIN_CONTROLLED",
+  "mode_note": "BRAIN_CONTROLLED: Python Brain is the sole live trading decision-maker. Vela plugin ingress remains signal-only; allow_orders=false prevents direct webhook execution. Brain live authority is brain_controller.execute + allow_entries/allow_exits.",
+  "signal_only": true,
+  "allow_orders": false,
+  "required_server": "YOUR_BROKER_SERVER",
+  "mt5_terminal_path": "C:\\Path\\To\\terminal64.exe",
+  "max_event_age_seconds": 5,
+  "max_future_skew_seconds": 2,
+  "deduplication_window_seconds": 300,
+  "max_spread_points": 25.0,
+  "max_price_basis": 50.0,
+  "require_tickmill_quote": true,
+  "accepted_sides": [
+    "BUY",
+    "SELL"
+  ],
+  "accepted_sources": [
+    "vela_plugin",
+    "test",
+    "manual"
+  ],
+  "webhook_host": "127.0.0.1",
+  "webhook_port": 8787,
+  "webhook_max_body_bytes": 16384,
+  "webhook_require_signature": false,
+  "webhook_max_skew_seconds": 30,
+  "log_file": "logs/events.jsonl",
+  "market_data": {
+    "provider": "binance_usdm_futures",
+    "symbol": "BTCUSDT",
+    "history_minutes": 59,
+    "max_seed_pages": 30,
+    "max_trade_age_seconds": 3.0,
+    "max_book_age_seconds": 2.0,
+    "max_price_basis_usd": 50.0,
+    "entry_requires_trade_tape": true,
+    "entry_requires_l2_book": false
+  },
+  "order_flow_policy": {
+    "binance_aggtrade": "real_exchange_aggregated_trades_with_taker_side",
+    "binance_depth": "real_exchange_top20_l2_snapshot",
+    "tickmill_volume": "broker_tick_volume_only_not_used_as_executed_volume",
+    "tickmill_dom": "unavailable_unless_live_probe_confirms",
+    "absorption": "trade_delta_vs_price_response_heuristic_not_hidden_order_proof",
+    "spoofing": "not_claimed_from_aggregated_top20_depth",
+    "entry_signals": "five independent footprint setups; Binance executed trade tape required, L2 is optional context and not a global entry gate"
+  },
+  "brain_controller": {
+    "enabled": true,
+    "execute": true,
+    "orderflow_strategy_enabled": false,
+    "orderflow_strategy_note": "New five-engine strategy is built and monitored, but entry execution remains disabled until full validation and explicit activation.",
+    "execute_note": "When true, DecisionController may POST BUY/SELL/EXIT to Execution Gateway :8788. Independent of top-level mode/allow_orders.",
+    "poll_seconds": 0.5,
+    "min_confidence": 0.55,
+    "max_spread": 25.0,
+    "max_price_basis": 50.0,
+    "gateway_url": "http://127.0.0.1:8788",
+    "allow_entries": false,
+    "allow_exits": true,
+    "profit_lock": {
+      "enabled": false,
+      "arm_profit_usd": 1.5,
+      "lock_ratio": 0.6,
+      "minimum_locked_profit_usd": 0.5,
+      "basket_status_max_age_seconds": 3.0,
+      "note": "Disabled: exits are Python Brain market-evidence only; PnL is analytical context, not a forced-close rule."
+    },
+    "dynamic_exit": {
+      "enabled": true,
+      "mode": "brain_managed_dynamic_tp_and_atr_trailing",
+      "target": "nearest_confirmed_swing_or_2.2_atr_fallback",
+      "trailing": "structure_ratchet_1.6_atr_cruise_1.0_atr_harvest_after_55pct_progress",
+      "target_extension": "only_when_closed_candles_confirm_continuation",
+      "legacy_open_positions": "grandfathered_until_flat"
+    },
+    "hold_losses_until_recovery": true,
+    "entry_lot": 0.03,
+    "basket_trailing": {
+      "enabled": false,
+      "arm_peak_usd": 2.0,
+      "base_giveback_ratio": 0.3,
+      "max_giveback_ratio": 0.42,
+      "volatility_adaptive": true,
+      "policy": "when aggregate basket profit retraces through adaptive floor, request exits for fresh-positive tickets only; never close a losing ticket"
+    },
+    "stacking_spacing": {
+      "enabled": false,
+      "atr_multiple": 0.2,
+      "atr_period": 14,
+      "policy": "same-direction entries require at least 0.20 ATR distance from the nearest open same-side entry; opposite side is never blocked"
+    }
+  },
+  "server_time_offset_seconds": 7200
+}
