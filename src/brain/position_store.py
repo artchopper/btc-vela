@@ -192,6 +192,13 @@ class PositionLifecycleStore:
                 }
                 return self._data
             try:
+                size_bytes = self.path.stat().st_size
+                if size_bytes >= 8_000_000:
+                    print(
+                        f"VELA lifecycle store is large path={self.path} bytes={size_bytes}; "
+                        "startup parse can delay brain readiness",
+                        flush=True,
+                    )
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 self._data = {
@@ -258,7 +265,7 @@ class PositionLifecycleStore:
             payload = dict(self._data)
             payload["updated_at"] = time.time()
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-            tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+            tmp.write_text(json.dumps(payload, separators=(",", ":"), sort_keys=True), encoding="utf-8")
             tmp.replace(self.path)
             self._dirty = False
             self._last_save_at = time.time()

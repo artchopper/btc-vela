@@ -15,6 +15,7 @@ from threading import RLock
 from urllib.parse import parse_qs, urlparse
 
 from src.gateway_auth import load_gateway_token
+from src.status_monitor import dashboard_origin_allowed, ea_heartbeat_view
 
 HOST = "127.0.0.1"
 PORT = 8788
@@ -227,6 +228,11 @@ def load_state(path: Path | str | None = None) -> dict:
         for key, value in (raw.get("ea_by_symbol") or {}).items():
             if str(key) in ALLOWED_SYMBOLS and isinstance(value, dict):
                 ea_by_symbol[str(key)] = dict(value)
+        restored_hb = ea_by_symbol.get("BTCUSD") or {}
+        try:
+            last_heartbeat = float(restored_hb.get("last_heartbeat") or 0.0)
+        except (TypeError, ValueError):
+            last_heartbeat = 0.0
         globals()["basket_status"] = basket_status_by_symbol.get("BTCUSD")
         overflow_count = int(raw.get("overflow_count") or 0)
         try:
@@ -348,7 +354,7 @@ def respond(handler: BaseHTTPRequestHandler, status: int, body: bytes, content_t
     handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(len(body)))
     origin = handler.headers.get("Origin", "")
-    if origin in ALLOWED_ORIGINS:
+    if origin in ALLOWED_ORIGINS or dashboard_origin_allowed(origin):
         handler.send_header("Access-Control-Allow-Origin", origin)
         handler.send_header("Vary", "Origin")
     handler.end_headers()
@@ -584,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         origin = self.headers.get("Origin", "")
-        if origin not in ALLOWED_ORIGINS:
+        if origin not in ALLOWED_ORIGINS and not dashboard_origin_allowed(origin):
             self.send_response(403)
             self.end_headers()
             return
@@ -606,14 +612,20 @@ class Handler(BaseHTTPRequestHandler):
             now = time.time()
             with lock:
                 size = len(queue)
-                age = (now - last_heartbeat) if last_heartbeat > 0 else None
-                alive = age is not None and age <= EA_HEARTBEAT_FRESH_SECONDS
+                hb_view = ea_heartbeat_view(
+                    now=now,
+                    last_heartbeat=last_heartbeat,
+                    ea_by_symbol=ea_by_symbol,
+                    fresh_seconds=EA_HEARTBEAT_FRESH_SECONDS,
+                )
+                age = hb_view["ea_heartbeat_age_seconds"]
+                alive = bool(hb_view["ea_connected"])
                 has_basket = basket_status is not None
                 hb_count = heartbeat_count
                 reconnects = ea_reconnects
                 session = ea_session_id
                 payload = ea_last_payload
-                hb_at = last_heartbeat if last_heartbeat > 0 else None
+                hb_at = hb_view["ea_heartbeat_at"]
                 queue_counts = {key: len(items) for key, items in symbol_queues.items()}
                 symbol_eas = {key: dict(value) for key, value in ea_by_symbol.items()}
                 recovery_records = pending_recovery_records_locked()
@@ -636,6 +648,7 @@ class Handler(BaseHTTPRequestHandler):
                         "ea_connected": alive,
                         "ea_heartbeat_at": hb_at,
                         "ea_heartbeat_age_seconds": age,
+                        "ea_heartbeat_fresh_seconds": EA_HEARTBEAT_FRESH_SECONDS,
                         "ea_heartbeat_count": hb_count,
                         "ea_reconnects": reconnects,
                         "ea_session_id": session or None,
@@ -941,8 +954,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    global TOKEN
+    global TOKEN, PORT
     TOKEN = load_gateway_token(required=True)
+    PORT = _env_int("VELA_GATEWAY_PORT", PORT)
     summary = load_state()
     print(
         "VELA gateway durable state: "
