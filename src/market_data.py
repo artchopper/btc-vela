@@ -38,13 +38,16 @@ def _timeframe(mt5: Any, value: str) -> tuple[int, int]:
     return int(getattr(mt5, item[0])), item[1]
 
 
-def get_bars(client: Any, timeframe: str = "1", limit: int = 500) -> dict[str, Any]:
+def get_bars(client: Any, timeframe: str = "1", limit: int = 500, symbol: str | None = None) -> dict[str, Any]:
     if not client.connected or client._mt5 is None:
         raise RuntimeError("mt5_not_connected")
     mt5 = client._mt5
     tf, _ = _timeframe(mt5, timeframe)
     count = max(2, min(int(limit), 1500))
-    rates = mt5.copy_rates_from_pos(client.symbol, tf, 0, count)
+    chart_symbol = str(symbol or client.symbol)
+    if chart_symbol != client.symbol and not mt5.symbol_select(chart_symbol, True):
+        raise RuntimeError(f"symbol_select_failed:{chart_symbol}")
+    rates = mt5.copy_rates_from_pos(chart_symbol, tf, 0, count)
     if rates is None:
         raise RuntimeError(f"copy_rates_failed:{mt5.last_error()}")
     bars = []
@@ -60,7 +63,7 @@ def get_bars(client: Any, timeframe: str = "1", limit: int = 500) -> dict[str, A
     bars.sort(key=lambda b: b["time"])
     return {
         "ok": True,
-        "symbol": client.symbol,
+        "symbol": chart_symbol,
         "timeframe": str(timeframe),
         "bars": bars,
         "volume_label": "tickmill_cfd_tick_volume_not_exchange_volume",
@@ -142,15 +145,30 @@ def get_footprints(
         "ticks_read": len(ticks),
     }
 
-def get_symbol_info(client: Any) -> dict[str, Any]:
+def list_broker_symbols(client: Any) -> set[str]:
+    if not client.connected or client._mt5 is None:
+        return set()
+    rows = client._mt5.symbols_get()
+    if not rows:
+        return set()
+    names: set[str] = set()
+    for row in rows:
+        name = str(getattr(row, "name", "") or "").strip()
+        if name:
+            names.add(name)
+    return names
+
+
+def get_symbol_info(client: Any, symbol: str | None = None) -> dict[str, Any]:
     if not client.connected or client._mt5 is None:
         raise RuntimeError("mt5_not_connected")
-    info = client._mt5.symbol_info(client.symbol)
+    chart_symbol = str(symbol or client.symbol)
+    info = client._mt5.symbol_info(chart_symbol)
     if info is None:
-        raise RuntimeError(f"symbol_info_unavailable:{client.symbol}")
+        raise RuntimeError(f"symbol_info_unavailable:{chart_symbol}")
     return {
         "ok": True,
-        "symbol": client.symbol,
+        "symbol": chart_symbol,
         "digits": int(info.digits),
         "point": float(info.point),
         "tick_size": float(getattr(info, "trade_tick_size", 0.0) or info.point),
