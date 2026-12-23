@@ -58,6 +58,8 @@ from src.health import HealthMonitor
 
 from src.mt5_readonly import ReadOnlyMt5Client, ReadOnlyMt5Error
 
+from src.status_monitor import brain_http_payload, dashboard_origin_allowed
+
 from src.ws_live_server import WsLiveServer
 
 
@@ -358,6 +360,8 @@ LIVE_HUB: LiveHub | None = None
 
 WS_LIVE: WsLiveServer | None = None
 
+CONTROLLER_STARTING = False
+
 
 
 
@@ -398,9 +402,7 @@ def _json_response(handler: BaseHTTPRequestHandler, code: int, payload: dict[str
 
     origin = handler.headers.get("Origin", "")
 
-    allowed = {"http://127.0.0.1:5173", "http://localhost:5173"}
-
-    if origin in allowed:
+    if dashboard_origin_allowed(origin):
 
         handler.send_header("Access-Control-Allow-Origin", origin)
 
@@ -432,9 +434,7 @@ class Handler(BaseHTTPRequestHandler):
 
         origin = self.headers.get("Origin", "")
 
-        allowed = {"http://127.0.0.1:5173", "http://localhost:5173"}
-
-        if origin not in allowed:
+        if not dashboard_origin_allowed(origin):
 
             self.send_response(403)
 
@@ -611,6 +611,10 @@ class Handler(BaseHTTPRequestHandler):
                     "operational_risk": ctrl.get("operational_risk"),
 
                 }
+
+            elif CONTROLLER_STARTING:
+
+                snap["brain_controller"] = {"running": True, "healthy": False, "starting": True}
 
             else:
 
@@ -902,77 +906,29 @@ class Handler(BaseHTTPRequestHandler):
 
                 ctrl = state.controller.snapshot() if state.controller is not None else None
 
-                # Prefer the live controller decision so dashboard matches execution authority.
+                # Prefer the live controller snapshot even before the first decision.
+                # A missing last_decision is WAIT/starting, not BRAIN OFFLINE.
+                if ctrl is not None:
 
-                if ctrl and ctrl.get("last_decision"):
+                    _json_response(self, 200, brain_http_payload(ctrl))
 
-                    _json_response(
+                    return
 
-                        self,
+                if CONTROLLER_STARTING:
 
-                        200,
+                    _json_response(self, 200, {
 
-                        {
+                        "ok": True,
 
-                            "ok": True,
+                        "decision": None,
 
-                            "decision": ctrl["last_decision"],
+                        "controller": {"running": True, "healthy": False, "starting": True},
 
-                            "controller": {
+                        "source": "controller_starting",
 
-                                "running": ctrl.get("running"),
+                        "waiting_for_first_decision": True,
 
-                                "healthy": ctrl.get("healthy"),
-
-                                "execute_enabled": ctrl.get("execute_enabled"),
-
-                                "allow_entries": ctrl.get("allow_entries"),
-
-                                "allow_exits": ctrl.get("allow_exits"),
-
-                                "execution_policy": ctrl.get("execution_policy"),
-
-                                "last_block_reason": ctrl.get("last_block_reason"),
-
-                                "last_submit": ctrl.get("last_submit"),
-
-                                "position_side": ctrl.get("position_side"),
-
-                                "position_pnl": ctrl.get("position_pnl"),
-
-                                "peak_profit": ctrl.get("peak_profit"),
-
-                                "profit_lock_floor": ctrl.get("profit_lock_floor"),
-
-                                "ea_connected": ctrl.get("ea_connected"),
-
-                                "gateway_ok": ctrl.get("gateway_ok"),
-
-                                "mt5_ok": ctrl.get("mt5_ok"),
-
-                                "market_feed_ok": ctrl.get("market_feed_ok"),
-
-                                "brain_age_seconds": ctrl.get("brain_age_seconds"),
-
-                                "operational_risk": ctrl.get("operational_risk"),
-
-                                "recent_decisions": ctrl.get("recent_decisions", [])[-8:],
-
-                                "journal_summary": ctrl.get("journal_summary"),
-
-                                "last_autopsy": ctrl.get("last_autopsy"),
-
-                                "learning_report": ctrl.get("learning_report"),
-
-                                "lifecycle_snapshot": ctrl.get("lifecycle_snapshot"),
-
-                            },
-
-                            "source": "decision_controller",
-
-                        },
-
-                    )
+                    })
 
                     return
 
@@ -1052,7 +1008,7 @@ class Handler(BaseHTTPRequestHandler):
 
                         "market_feed_status": market_status,
 
-                        "controller": {"running": False, "healthy": False},
+                        "controller": brain_http_payload(None, on_demand_decision=decision.to_dict())["controller"],
 
                         "source": "on_demand_evaluate",
 
@@ -1066,6 +1022,44 @@ class Handler(BaseHTTPRequestHandler):
 
             return
 
+        if path == "/account-summary":
+
+            try:
+
+                summary = state.mt5.account_summary()
+
+                _json_response(self, 200, summary)
+
+            except ReadOnlyMt5Error as exc:
+
+                link = state.mt5.link_snapshot()
+
+                _json_response(self, 200, {
+
+                    "ok": False,
+
+                    "waiting_for_mt5": True,
+
+                    "error": str(exc),
+
+                    "broker_server": link.get("broker_server"),
+
+                    "broker_company": link.get("broker_company"),
+
+                    "balance": None,
+
+                    "equity": None,
+
+                    "currency": None,
+
+                })
+
+            except Exception as exc:
+
+                _json_response(self, 503, {"ok": False, "error": str(exc), "waiting_for_mt5": True})
+
+            return
+
         _json_response(self, 404, {"ok": False, "error": "not_found"})
 
 
@@ -1074,9 +1068,7 @@ class Handler(BaseHTTPRequestHandler):
 
         origin = self.headers.get("Origin", "")
 
-        allowed = {"http://127.0.0.1:5173", "http://localhost:5173"}
-
-        return origin if origin in allowed else None
+        return origin if dashboard_origin_allowed(origin) else None
 
 
 
@@ -1268,7 +1260,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
 
-    global STATE, LIVE_HUB, WS_LIVE
+    global STATE, LIVE_HUB, WS_LIVE, CONTROLLER_STARTING
 
     assert_safe_config()
 
@@ -1282,14 +1274,39 @@ def main() -> None:
 
     STATE.start_watchdog()
 
-    STATE.start_controller()
-
     cfg = CONFIG.get("brain_controller") or {}
 
-
+    # Bind monitoring ports before the controller loads durable lifecycle state.
+    # A large state/btc_position_lifecycle.json must not keep 8787/8789 closed.
     WS_LIVE = WsLiveServer(host="127.0.0.1", port=int(CONFIG.get("ws_live_port", 8789)))
 
     WS_LIVE.start()
+
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+
+    http_thread = threading.Thread(target=server.serve_forever, name="webhook-http", daemon=True)
+
+    http_thread.start()
+
+    print(
+
+        f"Webhook listening on http://{HOST}:{PORT}/alert "
+
+        f"(GET /health /quote /brain /controller /runtime /live /latency /stream /account-summary /exchange/bars /footprints)",
+
+        flush=True,
+
+    )
+
+    CONTROLLER_STARTING = True
+
+    try:
+
+        STATE.start_controller()
+
+    finally:
+
+        CONTROLLER_STARTING = False
 
     LIVE_HUB = LiveHub(
 
@@ -1309,19 +1326,7 @@ def main() -> None:
 
     LIVE_HUB.start()
 
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
-
     identity = runtime_snapshot()
-
-    print(
-
-        f"Webhook listening on http://{HOST}:{PORT}/alert "
-
-        f"(GET /health /quote /brain /controller /runtime /live /latency /stream /exchange/bars /footprints)",
-
-        flush=True,
-
-    )
 
     print(
 
@@ -1375,9 +1380,11 @@ def main() -> None:
 
     try:
 
-        server.serve_forever()
+        http_thread.join()
 
     finally:
+
+        server.shutdown()
 
         STATE.stop_controller()
 

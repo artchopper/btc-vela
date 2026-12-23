@@ -2197,6 +2197,40 @@ function renderDirectionalRail(side: 'BUY' | 'SELL', positions: NonNullable<Bask
   setText(key + '-status', rows.length ? 'OPEN · ' + rows.length + (rows.length === 1 ? ' LEG' : ' LEGS') : 'FLAT');
 }
 
+async function refreshAccountSummary(): Promise<void> {
+
+  const brainBase = selectedBrokerBase || BRIDGE;
+
+  try {
+
+    const data = await json(`${brainBase}/account-summary`) as Record<string, unknown>;
+
+    if (data.ok === true && data.balance != null && data.equity != null) {
+
+      const currency = data.currency ? ` ${String(data.currency)}` : '';
+
+      setText('acct-balance', `${Number(data.balance).toFixed(2)}${currency}`);
+
+      setText('acct-equity', `${Number(data.equity).toFixed(2)}${currency}`);
+
+      return;
+
+    }
+
+  } catch {
+
+    /* keep waiting label */
+
+  }
+
+  setText('acct-balance', 'WAITING FOR MT5');
+
+  setText('acct-equity', 'WAITING FOR MT5');
+
+}
+
+
+
 async function refreshBasketStatus(): Promise<void> {
 
   const live = document.getElementById('basket-live');
@@ -2326,7 +2360,11 @@ async function refresh() {
   const brokerDiscovery = await fetchBrokerDiscovery();
 
   // Select status feeds only after discovery proves one connected DEMO terminal.
-  const brokerBase = brokerBridgeBase(brokerDiscovery);
+  // Keep the last confirmed broker during a transient discovery miss so REST
+  // polling cannot paint every Core Systems chip OFFLINE while SSE/WS are live.
+  const discoveredBase = brokerBridgeBase(brokerDiscovery);
+  const brokerBase = discoveredBase
+    || ((brokerDiscovery == null || brokerDiscovery.ok !== true) ? (selectedBrokerBase || null) : null);
   await ensureSelectedBrokerTransports(brokerDiscovery);
 
   // Never mix the selected broker's MT5 telemetry with another broker's gateway heartbeat.
@@ -2350,6 +2388,12 @@ async function refresh() {
 
   const bridgeOk = healthResult != null;
   const gatewayOk = execResult != null && execResult.ok === true;
+
+  if (!bridgeOk && (streamConnected || wsConnected)) {
+    setStatus('frontend-status', 'LIVE', true);
+    syncMirrors();
+    return;
+  }
 
   const eaConnected = gatewayOk ? Boolean(execResult.ea_connected) : null;
 
@@ -2569,6 +2613,8 @@ async function refresh() {
   void refreshActivity();
 
   void refreshBasketStatus();
+
+  void refreshAccountSummary();
 
 
   syncMirrors();
@@ -3654,17 +3700,36 @@ async function refreshBrain(): Promise<void> {
 
     const data = await json(`${brainBase}/brain?${q}`);
 
-    if (!data.ok || !data.decision) return;
+    if (!data.ok) return;
 
-    paintBrainFromLive(
+    const ctrl = (data.controller || {}) as Record<string, unknown>;
 
-      data.decision as Record<string, unknown>,
+    if (data.decision) {
+      paintBrainFromLive(
+        data.decision as Record<string, unknown>,
+        ctrl,
+      );
+      return;
+    }
 
-      (data.controller || {}) as Record<string, unknown>,
-
-    );
+    if (ctrl.running === true) {
+      const entriesAllowed = ctrl.allow_entries === true;
+      const exitsAllowed = ctrl.allow_exits !== false;
+      const ctrlLabel = ctrl.starting === true
+        ? 'STARTING'
+        : !ctrl.healthy
+        ? 'STALE'
+        : ctrl.execute_enabled
+          ? (!entriesAllowed && exitsAllowed ? 'EXIT ONLY' : !entriesAllowed ? 'LOCKED' : 'LIVE EXEC')
+          : 'MONITOR ONLY';
+      setStatus('brain-controller', ctrlLabel, ctrl.healthy === true);
+      setText('brain-state', 'WAIT');
+      return;
+    }
 
   } catch {
+
+    if (streamConnected || wsConnected) return;
 
     setText('brain-state', 'OFFLINE');
 

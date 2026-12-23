@@ -20,6 +20,30 @@ try {
   // Tickmill health remains unavailable unless its own gateway token can be loaded.
 }
 
+function readJson(path: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function gatewayTargetFromConfig(): string {
+  const envUrl = process.env.VELA_GATEWAY_URL?.trim();
+  if (envUrl) return envUrl.replace(/\/$/, '');
+  const envPort = process.env.VELA_GATEWAY_PORT?.trim();
+  if (envPort) return `http://127.0.0.1:${envPort}`;
+  const cfg = readJson(fileURLToPath(new URL('../config.json', import.meta.url)));
+  const brain = (cfg?.brain_controller || {}) as Record<string, unknown>;
+  const gatewayUrl = String(brain.gateway_url || '').trim();
+  if (gatewayUrl) return gatewayUrl.replace(/\/$/, '');
+  return 'http://127.0.0.1:8788';
+}
+
+const gatewayTarget = gatewayTargetFromConfig();
+const tickmillGatewayTarget = (process.env.VELA_TICKMILL_GATEWAY_URL?.trim()
+  || `http://127.0.0.1:${process.env.VELA_TICKMILL_GATEWAY_PORT?.trim() || '8791'}`).replace(/\/$/, '');
+
 const localProxy = {
   '/bridge': {
     target: 'http://127.0.0.1:8787',
@@ -37,7 +61,7 @@ const localProxy = {
     },
   },
   '/exec': {
-    target: 'http://127.0.0.1:8788',
+    target: gatewayTarget,
     changeOrigin: true,
     rewrite: (path: string) => path.replace(new RegExp('^/exec'), ''),
     configure: (proxy: any) => {
@@ -50,7 +74,7 @@ const localProxy = {
   // No execution routes are exposed through this proxy.
   // Read-only status route: every request is rewritten to GET /health on Tickmill gateway.
   '/tickmill-exec-health': {
-    target: 'http://127.0.0.1:8791',
+    target: tickmillGatewayTarget,
     changeOrigin: true,
     rewrite: () => '/health',
     configure: (proxy: any) => {

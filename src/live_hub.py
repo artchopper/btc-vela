@@ -48,6 +48,8 @@ class LiveHub:
         self.interval_seconds = max(0.0005, float(interval_seconds))
         self.gateway_interval_seconds = max(0.2, float(gateway_interval_seconds))
         self.ws_server = ws_server
+        # Compatibility alias: a later PC patch wrote `_ws_server` and broke GET /live.
+        self._ws_server = ws_server
         self._clients: list[LiveClient] = []
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -80,6 +82,11 @@ class LiveHub:
             "execution_events": [],
             "synced_at": 0.0,
         }
+
+    def _live_ws(self) -> Any | None:
+        if self.ws_server is not None:
+            return self.ws_server
+        return getattr(self, "_ws_server", None)
 
     def start(self) -> None:
         if self._thread is not None:
@@ -485,16 +492,16 @@ class LiveHub:
                 "py_rx_to_py_done": self._lat_py_proc.summary().to_dict(),
                 "py_done_to_ws_send": self._lat_py_to_ws.summary().to_dict(),
                 "ws_fanout": (
-                    self.ws_server.status().get("fanout_ms")
-                    if self.ws_server is not None
+                    self._live_ws().status().get("fanout_ms")
+                    if self._live_ws() is not None
                     else RollingLatency().summary().to_dict()
                 ),
             },
             "quote_ticks": self._quote_ticks,
-            "ws_clients": self.ws_server.client_count if self.ws_server is not None else 0,
+            "ws_clients": self._live_ws().client_count if self._live_ws() is not None else 0,
             "ws_idle_broadcasts": self._dropped_ws,
             "ws_queue_drops": (
-                getattr(self.ws_server, "dropped_queue", 0) if self.ws_server is not None else 0
+                getattr(self._live_ws(), "dropped_queue", 0) if self._live_ws() is not None else 0
             ),
             "notes": [
                 "mkt_to_py_rx uses broker tick time_msc_utc vs Python received_at (cross-clock; not PC-local).",
@@ -513,10 +520,11 @@ class LiveHub:
         if now - self._last_latency_attach_at < 0.10:
             return
         self._last_latency_attach_at = now
-        if self.ws_server is None:
+        ws = self._live_ws()
+        if ws is None:
             return
         payload = {"t": "lat", "latency": self.latency_snapshot()}
-        self.ws_server.broadcast("lat", payload)
+        ws.broadcast("lat", payload)
 
     def _fast_quote_tick(self) -> None:
         """Emit WS quote immediately after MT5 IPC — never waits on snapshot/brain work."""
@@ -574,9 +582,10 @@ class LiveHub:
             "fresh_s": 0.0,
         }
 
-        if self.ws_server is not None:
+        ws = self._live_ws()
+        if ws is not None:
             t_before_send = time.perf_counter_ns()
-            sent, ws_tx_wall = self.ws_server.broadcast("q", compact)
+            sent, ws_tx_wall = ws.broadcast("q", compact)
             t_after_send = time.perf_counter_ns()
             ws_send_ms = (t_after_send - t_before_send) / 1_000_000.0
             self._lat_py_to_ws.add(ws_send_ms)

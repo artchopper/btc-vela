@@ -374,3 +374,31 @@ class ReadOnlyMt5Client:
         self._last_ok_at = quote.received_at
         self._connected = True
         return quote
+
+    def account_summary(self) -> dict[str, Any]:
+        """Read-only account telemetry for the dashboard. Never sends orders."""
+        with self._lock:
+            if not self._connected or self._mt5 is None:
+                raise ReadOnlyMt5Error(self.last_error or "not_connected")
+            account = self._mt5.account_info()
+            if account is None:
+                self._mark_ipc_dead("account_info_unavailable")
+                raise ReadOnlyMt5Error("account_info_unavailable")
+            if int(getattr(account, "trade_mode", -1)) != 0:
+                self.disconnect()
+                raise ReadOnlyMt5Error(
+                    "non_demo_account_trade_mode:" + str(getattr(account, "trade_mode", None))
+                )
+            currency = str(getattr(account, "currency", "") or "").strip() or None
+            return {
+                "ok": True,
+                "waiting_for_mt5": False,
+                "broker_server": str(getattr(account, "server", "") or "").strip() or None,
+                "broker_company": str(getattr(account, "company", "") or "").strip() or None,
+                "currency": currency,
+                "balance": float(account.balance) if getattr(account, "balance", None) is not None else None,
+                "equity": float(account.equity) if getattr(account, "equity", None) is not None else None,
+                "margin": float(account.margin) if getattr(account, "margin", None) is not None else None,
+                "margin_free": float(account.margin_free) if getattr(account, "margin_free", None) is not None else None,
+                "trade_mode": int(getattr(account, "trade_mode", -1)),
+            }
